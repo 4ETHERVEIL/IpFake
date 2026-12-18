@@ -67,6 +67,7 @@ fun HomeScreen(
     connections: Int,
     error: String?,
     randomIp: Boolean,
+    poolCount: Int,
     onRandomIpChange: (Boolean) -> Unit,
     onRotate: () -> Unit,
     onConnect: () -> Unit,
@@ -166,6 +167,7 @@ fun HomeScreen(
             Spacer(Modifier.height(12.dp))
             RandomIpCard(
                 active = randomIp,
+                poolCount = poolCount,
                 canToggle = !busy,
                 onChange = onRandomIpChange,
             )
@@ -424,10 +426,17 @@ private fun IpCard(
 @Composable
 private fun RandomIpCard(
     active: Boolean,
+    poolCount: Int,
     canToggle: Boolean,
     onChange: (Boolean) -> Unit,
 ) {
     val accent = if (active) Palette.Green else Palette.Violet
+    val subtitle = when {
+        active && poolCount == 0 -> "Aktif · belum ada proxy, scan dulu di tab Server"
+        active -> "Aktif · pool $poolCount proxy · acak tiap koneksi"
+        poolCount > 0 -> "Pool $poolCount proxy · acak tiap kali terhubung"
+        else -> "Pilih proxy hidup acak tiap kali terhubung"
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -494,12 +503,12 @@ private fun RandomIpCard(
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                text = if (active) {
-                    "Aktif · tiap koneksi memilih proxy hidup acak"
-                } else {
-                    "Pilih proxy hidup acak tiap kali terhubung"
+                text = subtitle,
+                color = when {
+                    active && poolCount == 0 -> Palette.Amber
+                    active -> Palette.Green.copy(alpha = 0.85f)
+                    else -> Palette.Muted
                 },
-                color = if (active) Palette.Green.copy(alpha = 0.85f) else Palette.Muted,
                 fontSize = 11.sp,
             )
         }

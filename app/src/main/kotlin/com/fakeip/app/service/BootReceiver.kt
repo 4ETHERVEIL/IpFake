@@ -15,7 +15,9 @@ class BootReceiver : BroadcastReceiver() {
         if (action != Intent.ACTION_BOOT_COMPLETED && action != Intent.ACTION_MY_PACKAGE_REPLACED) return
         val prefs = Prefs.get(context)
         if (!prefs.autoConnect) return
-        if (prefs.selected == null) return
+        val hasPool = prefs.selected != null ||
+            (prefs.randomIp && (prefs.servers().isNotEmpty() || prefs.proxyPool().isNotEmpty()))
+        if (!hasPool) return
         // Only start when the VPN permission was already granted.
         if (VpnService.prepare(context) != null) return
         FakeIpVpnService.start(context)

@@ -13,8 +13,8 @@ FakeIP adalah aplikasi Android yang **benar-benar** mengubah IP publik perangkat
   - HTTP CONNECT (dengan Basic auth opsional).
 - **DNS anti-bocor:** semua query DNS (port 53) dijawab lewat proxy memakai DNS-over-TCP ke `1.1.1.1` (bisa diganti di Pengaturan), lengkap dengan cache 60 detik.
 - **Blokir IPv6 (default aktif):** route IPv6 diarahkan ke `tun` lalu di-drop, jadi aplikasi tidak bisa diam-diam melewati proxy lewat IPv6.
-- **Pencari proxy gratis:** mengunduh beberapa daftar publik, menguji handshake CONNECT ke `1.1.1.1:443` secara paralel, lalu menampilkan 60 proxy tercepat yang benar-benar hidup.
-- **Mode IP Acak:** saat aktif, setiap koneksi memilih proxy hidup secara acak dari server tersimpan + hasil scan terakhir (hingga 4 kandidat dicoba otomatis per koneksi). Saat sudah terhubung, tombol **Acak IP Baru** memutus lalu menyambung ulang lewat proxy lain sehingga IP publik berganti. Memilih server manual otomatis mematikan mode ini.
+- **Pencari proxy gratis (pool 100+):** mengunduh 17 sumber daftar publik secara paralel, mengambil kuota acak dari tiap sumber, menguji ±1.500 kandidat dengan CONNECT ke `1.1.1.1:443`, lalu menyimpan hingga **160 proxy hidup tercepat** ke pool yang persisten (disimpan di perangkat).
+- **Mode IP Acak:** saat aktif, setiap koneksi memilih proxy hidup secara acak dari pool (160 hasil scan + server tersimpan; hingga 4 kandidat dicoba otomatis per koneksi). Saat sudah terhubung, tombol **Acak IP Baru** memutus lalu menyambung ulang lewat proxy lain sehingga IP publik berganti. Jumlah proxy di pool tampil di kartu Mode IP Acak. Memilih server manual otomatis mematikan mode ini.
 - **Tambah server manual:** host, port, tipe (SOCKS5/HTTP), nama, username, password.
 - **Kartu IP Asli vs IP Sekarang:** IP Sekarang dicek melalui tunnel (request-nya sendiri ikut lewat proxy) sehingga validasi end-to-end.
 - **Statistik real-time:** kecepatan/bita turun, bita naik, jumlah koneksi aktif, dan durasi terhubung.
@@ -28,12 +28,12 @@ FakeIP adalah aplikasi Android yang **benar-benar** mengubah IP publik perangkat
 1. Pasang APK debug hasil build (lihat bagian Build).
 2. Buka **FakeIP** → ketuk kartu **SERVER**.
 3. Pilih server:
-   - Ketuk **Cari** untuk memindai proxy publik gratis (butuh internet; bisa 1–2 menit). Ketuk salah satu hasil untuk memakai & menyimpannya.
+   - Ketuk **Cari** untuk memindai proxy publik gratis (butuh internet; bisa 1–3 menit karena ±1.500 kandidat diuji). Hasilnya hingga 160 proxy hidup tersimpan sebagai pool; 25 tercepat ditampilkan untuk dipilih manual, dan semuanya dipakai Mode IP Acak.
    - Atau **Tambah server manual** (misalnya proxy SOCKS5/HTTP milikmu sendiri).
 4. Kembali ke beranda → ketuk **Hubungkan** (atau orb daya).
 5. Setujui permintaan izin VPN Android saat pertama kali.
 6. Setelah status **Terhubung**, kartu **IP Sekarang** akan menampilkan IP proxy (dan **IP Asli** tetap menyimpan IP operator-mu sebelumnya). Buka `whatismyip.com` atau sejenisnya untuk memastikan.
-7. Ingin IP berganti-ganti secara acak? Aktifkan **Mode IP Acak** di beranda. Setiap koneksi baru akan memilih proxy hidup acak dari server tersimpan + hasil scan terakhir, dan saat terhubung muncul tombol **Acak IP Baru** untuk mengganti IP ke proxy lain tanpa memutus manual. Memilih server tertentu di tab Server akan mematikan mode ini agar pilihanmu yang dipakai.
+7. Ingin IP berganti-ganti secara acak? Aktifkan **Mode IP Acak** di beranda. Kartu itu menampilkan jumlah proxy di pool (hasil scan + server tersimpan). Setiap koneksi baru akan memilih proxy hidup acak dari pool, dan saat terhubung muncul tombol **Acak IP Baru** untuk mengganti IP ke proxy lain tanpa memutus manual. Memilih server tertentu di tab Server akan mematikan mode ini agar pilihanmu yang dipakai.
 8. Untuk memutus, ketuk **Putuskan** atau aksi Putuskan di notifikasi.
 
 ## Pengaturan
@@ -48,7 +48,8 @@ FakeIP adalah aplikasi Android yang **benar-benar** mengubah IP publik perangkat
 - **Proxy gratis publik tidak stabil**, sering lambat, dan bisa mati kapan saja. Untuk pemakaian serius, pakai proxy/VPS sendiri.
 - **Proxy publik bisa melihat traffic-mu** (terutama yang tidak terenkripsi). Jangan login ke akun penting saat memakai proxy publik yang tidak kamu percaya. Untuk privasi, gunakan server sendiri.
 - **Proxy HTTP tidak mendukung UDP** — traffic UDP (termasuk QUIC) di-drop dan aplikasi akan kembali ke TCP. Proxy SOCKS5 mendukung UDP via UDP ASSOCIATE.
-- **Mode IP Acak tetap butuh proxy hidup:** "acak" berarti memilih acak dari server tersimpan dan hasil scan terakhir — bukan mengarang alamat IP. Jika semua kandidat mati, koneksi gagal dengan pesan jelas; scan ulang untuk menyegarkan pool. Proxy acak juga bisa berasal dari negara mana saja dan kecepatannya bervariasi.
+- **Mode IP Acak tetap butuh proxy hidup:** "acak" berarti memilih acak dari pool (hingga 160 proxy hidup hasil scan + server tersimpan) — bukan mengarang alamat IP. Free proxy bisa mati kapan saja; jika banyak yang mati, scan ulang untuk menyegarkan pool. Proxy acak juga bisa berasal dari negara mana saja dan kecepatannya bervariasi.
+- **Pool 100+ tidak dijamin setiap saat:** target scan adalah hingga 160 proxy hidup, tapi jumlah nyata bergantung pada berapa banyak proxy publik yang sedang hidup saat scan (biasanya puluhan hingga 150+). Proxy publik bisa mati kapan saja setelah scan.
 - **Hanya IPv4** yang ditangani stack ini; IPv6 sengaja diblokir agar tidak bocor.
 - Jika proxy menolak `CONNECT` ke port tertentu (mis. HTTP proxy yang hanya mengizinkan 443), koneksi ke port tersebut akan gagal.
 - Aplikasi tidak bisa dan tidak mencoba mengubah IP yang diberikan operator ke SIM; ia mengganti IP yang terlihat oleh tujuan dengan memakai proxy.

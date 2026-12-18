@@ -142,10 +142,14 @@ class FakeIpVpnService : VpnService() {
         val selected = prefs.selected
         val randomMode = prefs.randomIp
         val candidates: List<ProxyConfig> = if (randomMode) {
-            // Saved servers + live results from the last scan, shuffled with the
-            // currently selected proxy at the back so a rotation changes IP.
-            randomProxyPool(prefs.servers(), VpnState.scanResults.value, selected)
-                .ifEmpty { listOfNotNull(selected) }
+            // Saved servers + the persisted scan pool + live results from the
+            // current scan, shuffled with the currently selected proxy at the
+            // back so a rotation changes IP.
+            randomProxyPool(
+                prefs.servers() + prefs.proxyPool(),
+                VpnState.scanResults.value,
+                selected,
+            ).ifEmpty { listOfNotNull(selected) }
         } else {
             listOfNotNull(selected)
         }

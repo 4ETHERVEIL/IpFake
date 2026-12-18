@@ -100,7 +100,7 @@ fun ServersScreen(
                             )
                             Spacer(Modifier.height(2.dp))
                             Text(
-                                text = "Unduh daftar publik lalu uji mana yang benar-benar hidup dan bisa CONNECT.",
+                                text = "Uji ±1.500 kandidat dari 17 sumber publik, lalu simpan hingga 160 proxy hidup tercepat untuk dipilih atau dipakai Mode IP Acak.",
                                 color = Palette.Muted,
                                 fontSize = 12.sp,
                             )
@@ -153,13 +153,21 @@ fun ServersScreen(
                 if (results.isNotEmpty()) {
                     Spacer(Modifier.height(4.dp))
                     SectionLabel("Hasil scan · ${results.size} hidup")
-                    results.forEach { proxy ->
+                    results.take(25).forEach { proxy ->
                         ProxyRow(
                             proxy = proxy,
                             selected = false,
                             badge = "${proxy.latencyMs} ms",
                             onClick = { onPick(proxy) },
                             onDelete = null,
+                        )
+                    }
+                    if (results.size > 25) {
+                        Text(
+                            text = "+${results.size - 25} proxy hidup lainnya tersimpan di pool Mode IP Acak.",
+                            color = Palette.Dim,
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
                         )
                     }
                 }

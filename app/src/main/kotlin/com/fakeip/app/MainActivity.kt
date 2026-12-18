@@ -96,6 +96,11 @@ class MainActivity : ComponentActivity() {
         val selected = remember(revision) { prefs.selected }
         val shownServer = activeServer ?: selected
         val scope = rememberCoroutineScope()
+        val poolCount = remember(revision, results) {
+            (prefs.servers() + prefs.proxyPool() + results)
+                .distinctBy { "${it.type}:${it.host}:${it.port}" }
+                .size
+        }
 
         // Refresh the real IP each time the tunnel goes down or fails, and
         // re-read saved servers after the service persisted a random pick.
@@ -158,12 +163,14 @@ class MainActivity : ComponentActivity() {
                                     VpnState.scanStatus.value = msg
                                 }
                                 VpnState.scanResults.value = res
+                                // Keep the previous pool if this scan found nothing.
+                                if (res.isNotEmpty()) prefs.saveProxyPool(res)
                                 if (res.isEmpty()) {
                                     VpnState.scanStatus.value =
                                         "Tidak ada proxy hidup yang ditemukan. Coba lagi nanti."
                                 } else {
                                     VpnState.scanStatus.value =
-                                        "${res.size} proxy hidup · ketuk salah satu untuk memakai"
+                                        "${res.size} proxy hidup masuk pool · ketuk salah satu untuk memakai"
                                 }
                             } catch (t: Throwable) {
                                 VpnState.scanStatus.value =
@@ -201,6 +208,7 @@ class MainActivity : ComponentActivity() {
                 connections = connections,
                 error = error,
                 randomIp = prefs.randomIp,
+                poolCount = poolCount,
                 onRandomIpChange = { enabled ->
                     prefs.randomIp = enabled
                     revision++
@@ -238,8 +246,11 @@ class MainActivity : ComponentActivity() {
     private fun hasUsableProxy(): Boolean {
         val prefs = Prefs.get(this)
         if (prefs.selected != null) return true
-        return prefs.randomIp &&
-            (prefs.servers().isNotEmpty() || VpnState.scanResults.value.isNotEmpty())
+        return prefs.randomIp && (
+            prefs.servers().isNotEmpty() ||
+                prefs.proxyPool().isNotEmpty() ||
+                VpnState.scanResults.value.isNotEmpty()
+            )
     }
 
     private fun connect() {

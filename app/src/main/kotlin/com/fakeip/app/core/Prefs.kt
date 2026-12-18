@@ -47,8 +47,31 @@ class Prefs private constructor(ctx: Context) {
         get() = sp.getString("last_original_ip", "") ?: ""
         set(value) = sp.edit().putString("last_original_ip", value).apply()
 
-    fun servers(): MutableList<ProxyConfig> {
-        val raw = sp.getString("servers", null) ?: return mutableListOf()
+    fun servers(): MutableList<ProxyConfig> = parseList(sp.getString("servers", null))
+
+    fun saveServers(list: List<ProxyConfig>) {
+        sp.edit().putString("servers", encodeList(list)).apply()
+    }
+
+    /**
+     * Persisted pool of live proxies from the last scan. Kept separate from the
+     * saved server list so 100+ candidates do not clutter the UI; Mode IP Acak
+     * draws from [servers] + this pool + the latest in-memory scan results.
+     */
+    fun proxyPool(): List<ProxyConfig> = parseList(sp.getString("proxy_pool", null))
+
+    fun saveProxyPool(list: List<ProxyConfig>) {
+        sp.edit().putString("proxy_pool", encodeList(list)).apply()
+    }
+
+    private fun encodeList(list: List<ProxyConfig>): String {
+        val array = JSONArray()
+        list.forEach { array.put(it.toJson()) }
+        return array.toString()
+    }
+
+    private fun parseList(raw: String?): MutableList<ProxyConfig> {
+        if (raw == null) return mutableListOf()
         val array = runCatching { JSONArray(raw) }.getOrNull() ?: return mutableListOf()
         val out = mutableListOf<ProxyConfig>()
         for (i in 0 until array.length()) {
@@ -57,12 +80,6 @@ class Prefs private constructor(ctx: Context) {
             if (p.host.isNotBlank() && p.port > 0) out.add(p)
         }
         return out
-    }
-
-    fun saveServers(list: List<ProxyConfig>) {
-        val array = JSONArray()
-        list.forEach { array.put(it.toJson()) }
-        sp.edit().putString("servers", array.toString()).apply()
     }
 
     fun addServer(proxy: ProxyConfig) {
