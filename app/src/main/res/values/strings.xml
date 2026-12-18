@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FakeIP</string>
+    <string name="notif_channel">Status koneksi</string>
+    <string name="notif_title">FakeIP aktif</string>
+    <string name="notif_stop">Putuskan</string>
+</resources>
