@@ -251,7 +251,7 @@ class FakeIpVpnService : VpnService() {
                 val eng = Tun2Socks(pfd, target, ::protectAny, prefs.dnsUpstream, prefs.mtu)
                 synchronized(stateLock) {
                     if (generation.get() != gen) {
-                        runCatching { eng.stop() }
+                        runCatching { eng.shutdown() }
                         return@launch
                     }
                     engine = eng
@@ -345,7 +345,7 @@ class FakeIpVpnService : VpnService() {
             if (VpnState.status.value == VpnStatus.CONNECTED || VpnState.status.value == VpnStatus.CONNECTING) {
                 VpnState.status.value = VpnStatus.DISCONNECTING
             }
-            runCatching { eng?.stop() }
+            runCatching { eng?.shutdown() }
         }
         runCatching { tun?.close() }
         tun = null

@@ -268,7 +268,7 @@ class Tun2Socks(
         dns.close()
     }
 
-    fun stop() {
+    fun shutdown() {
         running = false
         runCatching { tun.close() }
         closeAll()
