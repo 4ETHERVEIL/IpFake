@@ -20,6 +20,11 @@ class Prefs private constructor(ctx: Context) {
         get() = sp.getBoolean("auto_connect", false)
         set(value) = sp.edit().putBoolean("auto_connect", value).apply()
 
+    /** "Mode IP Acak": each new connection picks a random live proxy. */
+    var randomIp: Boolean
+        get() = sp.getBoolean("random_ip", false)
+        set(value) = sp.edit().putBoolean("random_ip", value).apply()
+
     var dnsUpstream: String
         get() = sp.getString("dns_upstream", "1.1.1.1") ?: "1.1.1.1"
         set(value) = sp.edit().putString("dns_upstream", value.trim()).apply()

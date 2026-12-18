@@ -97,10 +97,13 @@ class MainActivity : ComponentActivity() {
         val shownServer = activeServer ?: selected
         val scope = rememberCoroutineScope()
 
-        // Refresh the real IP each time the tunnel goes down or fails.
+        // Refresh the real IP each time the tunnel goes down or fails, and
+        // re-read saved servers after the service persisted a random pick.
         LaunchedEffect(status) {
+            if (status == VpnStatus.CONNECTED) revision++
             if (status == VpnStatus.DISCONNECTED || status == VpnStatus.ERROR) {
                 delay(800)
+                revision++
                 refreshOriginalIp()
             }
         }
@@ -119,15 +122,13 @@ class MainActivity : ComponentActivity() {
                     VpnState.error.value = null
                     prefs.addServer(proxy)
                     prefs.selected = proxy
+                    prefs.randomIp = false
                     revision++
                     route = "home"
                     if (status == VpnStatus.CONNECTED || status == VpnStatus.CONNECTING) {
-                        // Reconnect so the new proxy is used.
-                        FakeIpVpnService.stop(this@MainActivity)
-                        scope.launch {
-                            delay(700)
-                            connect()
-                        }
+                        // Reconnect so the picked proxy is used. Picking a server
+                        // manually always turns random mode off.
+                        FakeIpVpnService.rotate(this@MainActivity)
                     }
                 },
                 onDelete = { proxy ->
@@ -144,6 +145,7 @@ class MainActivity : ComponentActivity() {
                     VpnState.error.value = null
                     prefs.addServer(proxy)
                     prefs.selected = proxy
+                    prefs.randomIp = false
                     revision++
                 },
                 onScan = {
@@ -198,9 +200,19 @@ class MainActivity : ComponentActivity() {
                 tx = tx,
                 connections = connections,
                 error = error,
+                randomIp = prefs.randomIp,
+                onRandomIpChange = { enabled ->
+                    prefs.randomIp = enabled
+                    revision++
+                },
+                onRotate = { FakeIpVpnService.rotate(this@MainActivity) },
                 onConnect = {
-                    if (prefs.selected == null) {
-                        VpnState.error.value = "Pilih server dulu sebelum menghubungkan."
+                    if (!hasUsableProxy()) {
+                        VpnState.error.value = if (prefs.randomIp) {
+                            "Belum ada proxy untuk mode IP Acak. Scan dulu di tab Server."
+                        } else {
+                            "Pilih server dulu sebelum menghubungkan."
+                        }
                         route = "servers"
                     } else {
                         connect()
@@ -219,9 +231,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * A fixed connect needs a selected server; random mode also accepts any
+     * saved server or live proxy from the last scan as its pool.
+     */
+    private fun hasUsableProxy(): Boolean {
+        val prefs = Prefs.get(this)
+        if (prefs.selected != null) return true
+        return prefs.randomIp &&
+            (prefs.servers().isNotEmpty() || VpnState.scanResults.value.isNotEmpty())
+    }
+
     private fun connect() {
-        if (Prefs.get(this).selected == null) {
-            VpnState.error.value = "Pilih server dulu sebelum menghubungkan."
+        if (!hasUsableProxy()) {
+            val prefs = Prefs.get(this)
+            VpnState.error.value = if (prefs.randomIp) {
+                "Belum ada proxy untuk mode IP Acak. Scan dulu di tab Server."
+            } else {
+                "Pilih server dulu sebelum menghubungkan."
+            }
             return
         }
         val prepare = VpnService.prepare(this)

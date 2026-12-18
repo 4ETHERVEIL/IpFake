@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,6 +27,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -63,6 +66,9 @@ fun HomeScreen(
     tx: Long,
     connections: Int,
     error: String?,
+    randomIp: Boolean,
+    onRandomIpChange: (Boolean) -> Unit,
+    onRotate: () -> Unit,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
     onOpenServers: () -> Unit,
@@ -158,6 +164,13 @@ fun HomeScreen(
             ServerCard(server, onOpenServers)
 
             Spacer(Modifier.height(12.dp))
+            RandomIpCard(
+                active = randomIp,
+                canToggle = !busy,
+                onChange = onRandomIpChange,
+            )
+
+            Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 StatTile("Unduh", formatBytes(rx), Palette.Green, Modifier.weight(1f))
                 StatTile("Unggah", formatBytes(tx), Palette.Blue, Modifier.weight(1f))
@@ -165,40 +178,73 @@ fun HomeScreen(
             }
 
             Spacer(Modifier.height(18.dp))
-            Button(
-                onClick = {
-                    if (connected || status == VpnStatus.CONNECTING) onDisconnect() else onConnect()
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(58.dp),
-                shape = RoundedCornerShape(18.dp),
-                enabled = status != VpnStatus.DISCONNECTING,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (connected) Palette.CardHi else Palette.Green,
-                    contentColor = if (connected) Palette.Red else Color(0xFF03150D),
-                    disabledContainerColor = Palette.CardHi,
-                    disabledContentColor = Palette.Muted,
-                ),
-            ) {
-                if (busy) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        color = if (status == VpnStatus.CONNECTING) Color(0xFF03150D) else Palette.Amber,
-                        strokeWidth = 2.dp,
-                    )
-                    Spacer(Modifier.width(10.dp))
+            if (connected && randomIp) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = onRotate,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(58.dp),
+                        shape = RoundedCornerShape(18.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Palette.Green,
+                            contentColor = Color(0xFF03150D),
+                        ),
+                    ) {
+                        Text("Acak IP Baru", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Button(
+                        onClick = onDisconnect,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(58.dp),
+                        shape = RoundedCornerShape(18.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Palette.CardHi,
+                            contentColor = Palette.Red,
+                        ),
+                    ) {
+                        Text("Putuskan", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
-                Text(
-                    text = when (status) {
-                        VpnStatus.CONNECTED -> "Putuskan"
-                        VpnStatus.CONNECTING -> "Menghubungkan…"
-                        VpnStatus.DISCONNECTING -> "Memutuskan…"
-                        else -> "Hubungkan"
+            } else {
+                Button(
+                    onClick = {
+                        if (connected || status == VpnStatus.CONNECTING) onDisconnect() else onConnect()
                     },
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                )
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(58.dp),
+                    shape = RoundedCornerShape(18.dp),
+                    enabled = status != VpnStatus.DISCONNECTING,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (connected) Palette.CardHi else Palette.Green,
+                        contentColor = if (connected) Palette.Red else Color(0xFF03150D),
+                        disabledContainerColor = Palette.CardHi,
+                        disabledContentColor = Palette.Muted,
+                    ),
+                ) {
+                    if (busy) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = if (status == VpnStatus.CONNECTING) Color(0xFF03150D) else Palette.Amber,
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(Modifier.width(10.dp))
+                    }
+                    Text(
+                        text = when (status) {
+                            VpnStatus.CONNECTED -> "Putuskan"
+                            VpnStatus.CONNECTING -> "Menghubungkan…"
+                            VpnStatus.DISCONNECTING -> "Memutuskan…"
+                            else -> "Hubungkan"
+                        },
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             }
             Spacer(Modifier.height(28.dp))
         }
@@ -371,6 +417,110 @@ private fun IpCard(
             fontSize = 10.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun RandomIpCard(
+    active: Boolean,
+    canToggle: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    val accent = if (active) Palette.Green else Palette.Violet
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(if (active) Palette.CardHi else Palette.Card)
+            .border(
+                width = 1.dp,
+                color = if (active) Palette.Green.copy(alpha = 0.42f) else Palette.Line,
+                shape = RoundedCornerShape(20.dp),
+            )
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(accent.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(modifier = Modifier.size(20.dp)) {
+                val w = size.width
+                val h = size.height
+                val stroke = 1.9.dp.toPx()
+                drawLine(
+                    color = accent,
+                    start = Offset(w * 0.10f, h * 0.28f),
+                    end = Offset(w * 0.60f, h * 0.72f),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round,
+                )
+                drawLine(
+                    color = accent,
+                    start = Offset(w * 0.10f, h * 0.72f),
+                    end = Offset(w * 0.60f, h * 0.28f),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round,
+                )
+                drawLine(
+                    color = accent,
+                    start = Offset(w * 0.62f, h * 0.28f),
+                    end = Offset(w * 0.90f, h * 0.28f),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round,
+                )
+                drawLine(
+                    color = accent,
+                    start = Offset(w * 0.62f, h * 0.72f),
+                    end = Offset(w * 0.90f, h * 0.72f),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round,
+                )
+            }
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 12.dp)
+        ) {
+            Text(
+                text = "Mode IP Acak",
+                color = Palette.Text,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = if (active) {
+                    "Aktif · tiap koneksi memilih proxy hidup acak"
+                } else {
+                    "Pilih proxy hidup acak tiap kali terhubung"
+                },
+                color = if (active) Palette.Green.copy(alpha = 0.85f) else Palette.Muted,
+                fontSize = 11.sp,
+            )
+        }
+        Switch(
+            checked = active,
+            onCheckedChange = onChange,
+            enabled = canToggle,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color(0xFF03150D),
+                checkedTrackColor = Palette.Green,
+                checkedBorderColor = Palette.Green,
+                uncheckedThumbColor = Palette.Muted,
+                uncheckedTrackColor = Palette.CardHi,
+                uncheckedBorderColor = Palette.Line,
+                disabledCheckedThumbColor = Palette.Dim,
+                disabledCheckedTrackColor = Palette.Green.copy(alpha = 0.35f),
+                disabledCheckedBorderColor = Color.Transparent,
+                disabledUncheckedThumbColor = Palette.Dim,
+                disabledUncheckedTrackColor = Palette.CardHi,
+                disabledUncheckedBorderColor = Palette.Line,
+            ),
         )
     }
 }

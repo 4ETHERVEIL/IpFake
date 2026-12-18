@@ -23,6 +23,7 @@ import com.fakeip.app.core.Socks5
 import com.fakeip.app.core.Tun2Socks
 import com.fakeip.app.core.VpnState
 import com.fakeip.app.core.VpnStatus
+import com.fakeip.app.core.randomProxyPool
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -48,8 +49,12 @@ class FakeIpVpnService : VpnService() {
     companion object {
         const val ACTION_CONNECT = "com.fakeip.app.action.CONNECT"
         const val ACTION_DISCONNECT = "com.fakeip.app.action.DISCONNECT"
+        const val ACTION_ROTATE = "com.fakeip.app.action.ROTATE"
         private const val CHANNEL_ID = "fakeip_status"
         private const val NOTIF_ID = 1001
+        private const val MAX_RANDOM_ATTEMPTS = 4
+        private const val PROBE_TIMEOUT_MS = 8000
+        private const val RANDOM_PROBE_TIMEOUT_MS = 5000
 
         fun start(context: Context) {
             runCatching { context.startForegroundService(connectIntent(context)) }
@@ -59,11 +64,23 @@ class FakeIpVpnService : VpnService() {
             runCatching { context.startService(disconnectIntent(context)) }
         }
 
+        /**
+         * Tears down the current tunnel (if any) and connects again with the
+         * current settings. Used by "Acak IP Baru" and by picking a new server
+         * while already connected.
+         */
+        fun rotate(context: Context) {
+            runCatching { context.startService(rotateIntent(context)) }
+        }
+
         fun connectIntent(context: Context): Intent =
             Intent(context, FakeIpVpnService::class.java).setAction(ACTION_CONNECT)
 
         fun disconnectIntent(context: Context): Intent =
             Intent(context, FakeIpVpnService::class.java).setAction(ACTION_DISCONNECT)
+
+        fun rotateIntent(context: Context): Intent =
+            Intent(context, FakeIpVpnService::class.java).setAction(ACTION_ROTATE)
     }
 
     private val stateLock = Any()
@@ -90,6 +107,20 @@ class FakeIpVpnService : VpnService() {
                 return START_STICKY
             }
 
+            ACTION_ROTATE -> {
+                // Rebuild the tunnel inside the same foreground service: tear
+                // the old one down without dropping the notification, then
+                // connect again with the latest prefs (new random proxy or the
+                // server the user just picked).
+                disconnect(removeNotification = false)
+                if (!startForegroundSafe()) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+                connect()
+                return START_STICKY
+            }
+
             else -> {
                 // Restarted by the system with a null intent: resume if a server is saved.
                 if (engine == null) {
@@ -108,9 +139,21 @@ class FakeIpVpnService : VpnService() {
 
     private fun connect() {
         val prefs = Prefs.get(this)
-        val server = prefs.selected
-        if (server == null) {
-            fail("Pilih server dulu sebelum menghubungkan.")
+        val selected = prefs.selected
+        val randomMode = prefs.randomIp
+        val candidates: List<ProxyConfig> = if (randomMode) {
+            // Saved servers + live results from the last scan, shuffled with the
+            // currently selected proxy at the back so a rotation changes IP.
+            randomProxyPool(prefs.servers(), VpnState.scanResults.value, selected)
+                .ifEmpty { listOfNotNull(selected) }
+        } else {
+            listOfNotNull(selected)
+        }
+        if (candidates.isEmpty()) {
+            fail(
+                if (randomMode) "Belum ada proxy untuk mode IP Acak. Scan dulu di tab Server."
+                else "Pilih server dulu sebelum menghubungkan."
+            )
             return
         }
         val jobScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -128,7 +171,7 @@ class FakeIpVpnService : VpnService() {
             scope = jobScope
             VpnState.error.value = null
             VpnState.status.value = VpnStatus.CONNECTING
-            VpnState.server.value = server
+            VpnState.server.value = candidates.first()
             VpnState.publicIp.value = null
             VpnState.connectedAt.value = 0L
             VpnState.rx.value = 0L
@@ -138,19 +181,46 @@ class FakeIpVpnService : VpnService() {
 
         jobScope.launch {
             try {
-                // Resolve the proxy host before the tunnel exists, otherwise DNS
-                // would have to go through the tunnel we are still building.
-                val proxyIp = InetAddress.getByName(server.host).hostAddress
-                    ?: throw IOException("Alamat proxy tidak valid")
-                val resolved: ProxyConfig = server.copy(host = proxyIp.substringBefore('%'))
-                if (generation.get() != gen) return@launch
+                val maxAttempts = if (randomMode) minOf(candidates.size, MAX_RANDOM_ATTEMPTS) else 1
+                var winner: ProxyConfig? = null
+                var resolved: ProxyConfig? = null
+                var lastError: String? = null
 
-                // Quick reachability probe so a dead free proxy fails loudly
-                // instead of silently black-holing all traffic.
-                if (!probeProxy(resolved)) {
-                    throw IOException("Proxy tidak merespons. Coba server lain.")
+                for (i in 0 until maxAttempts) {
+                    if (generation.get() != gen) return@launch
+                    val candidate = candidates[i]
+                    VpnState.server.value = candidate
+                    // Resolve the proxy host before the tunnel exists, otherwise DNS
+                    // would have to go through the tunnel we are still building.
+                    val proxyIp = try {
+                        InetAddress.getByName(candidate.host).hostAddress
+                            ?: throw IOException("Alamat proxy tidak valid")
+                    } catch (t: Throwable) {
+                        lastError = t.message ?: "Alamat proxy tidak valid"
+                        continue
+                    }
+                    if (generation.get() != gen) return@launch
+                    val target = candidate.copy(host = proxyIp.substringBefore('%'))
+                    // Quick reachability probe so a dead free proxy fails loudly
+                    // instead of silently black-holing all traffic.
+                    val timeout = if (randomMode) RANDOM_PROBE_TIMEOUT_MS else PROBE_TIMEOUT_MS
+                    if (!probeProxy(target, timeout)) {
+                        lastError = "Proxy tidak merespons. Coba server lain."
+                        continue
+                    }
+                    if (generation.get() != gen) return@launch
+                    winner = candidate
+                    resolved = target
+                    break
                 }
-                if (generation.get() != gen) return@launch
+
+                val failure = if (randomMode) {
+                    "Semua kandidat proxy acak gagal dihubungi. Scan ulang atau pilih server manual."
+                } else {
+                    lastError ?: "Proxy tidak merespons. Coba server lain."
+                }
+                val chosen = winner ?: throw IOException(failure)
+                val target = resolved ?: throw IOException(failure)
 
                 val builder = Builder()
                     .setSession("FakeIP")
@@ -174,17 +244,23 @@ class FakeIpVpnService : VpnService() {
                 }
                 tun = pfd
 
-                val eng = Tun2Socks(pfd, resolved, ::protectAny, prefs.dnsUpstream, prefs.mtu)
+                val eng = Tun2Socks(pfd, target, ::protectAny, prefs.dnsUpstream, prefs.mtu)
                 synchronized(stateLock) {
                     if (generation.get() != gen) {
                         runCatching { eng.stop() }
                         return@launch
                     }
                     engine = eng
+                    // The proxy that actually worked becomes the selected server.
+                    // In random mode it also joins the saved pool so the next
+                    // rotation keeps having live candidates.
+                    if (randomMode) prefs.addServer(chosen)
+                    prefs.selected = chosen
                     eng.start()
+                    VpnState.server.value = chosen
                     VpnState.status.value = VpnStatus.CONNECTED
                     VpnState.connectedAt.value = System.currentTimeMillis()
-                    updateNotification("Terhubung · ${server.endpoint}")
+                    updateNotification("Terhubung · ${chosen.endpoint}")
                     startStats(jobScope)
                     startIpWatch(jobScope, gen)
                 }
@@ -196,12 +272,12 @@ class FakeIpVpnService : VpnService() {
         }
     }
 
-    private fun probeProxy(proxy: ProxyConfig): Boolean {
+    private fun probeProxy(proxy: ProxyConfig, timeoutMs: Int = PROBE_TIMEOUT_MS): Boolean {
         return try {
             val s = Socket()
             protectAny(s)
-            s.connect(InetSocketAddress(proxy.host, proxy.port), 8000)
-            s.soTimeout = 8000
+            s.connect(InetSocketAddress(proxy.host, proxy.port), timeoutMs)
+            s.soTimeout = timeoutMs
             val ok = when (proxy.type) {
                 ProxyType.SOCKS5 -> Socks5.connect(s, "1.1.1.1", 443, proxy.user, proxy.pass)
                 ProxyType.HTTP -> HttpProxy.connect(s, "1.1.1.1", 443, proxy.user, proxy.pass)
@@ -250,7 +326,7 @@ class FakeIpVpnService : VpnService() {
         }
     }
 
-    private fun disconnect() {
+    private fun disconnect(removeNotification: Boolean = true) {
         var eng: Tun2Socks? = null
         synchronized(stateLock) {
             generation.incrementAndGet()
@@ -272,12 +348,14 @@ class FakeIpVpnService : VpnService() {
         val failed = VpnState.status.value == VpnStatus.ERROR
         VpnState.reset()
         if (failed) VpnState.status.value = VpnStatus.ERROR
-        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        if (removeNotification) runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
     }
 
     private fun fail(message: String) {
         VpnState.error.value = message
         VpnState.status.value = VpnStatus.ERROR
+        // Show the actually saved selection, not a random candidate that failed.
+        VpnState.server.value = Prefs.get(this).selected
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         stopSelf()
     }

@@ -51,3 +51,7 @@ data class ProxyConfig(
         )
     }
 }
+
+/** True when both configs point at the same proxy endpoint (credentials and latency ignored). */
+fun sameProxy(a: ProxyConfig?, b: ProxyConfig?): Boolean =
+    a != null && b != null && a.host == b.host && a.port == b.port && a.type == b.type
